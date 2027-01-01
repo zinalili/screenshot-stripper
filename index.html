@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Stripper" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" id="appleTouchIcon" />
   <title>Screenshot Stripper & Stitcher</title>
   <style>
@@ -1078,7 +1078,28 @@
       }
     }, { passive: false });
 
-    window.addEventListener('load', loadSampleScreenshot);
+    // Load image shared via Android Web Share Target, or fall back to sample screenshot
+    async function initApp() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('shared') === '1' && 'caches' in window) {
+        try {
+          const shareCache = await caches.open('screenshot-share-temp');
+          const cachedResp = await shareCache.match('./shared-image');
+          if (cachedResp) {
+            const blob = await cachedResp.blob();
+            await shareCache.delete('./shared-image');
+            window.history.replaceState({}, '', './');
+            loadImageFile(blob);
+            return;
+          }
+        } catch (err) {
+          // Fall back to sample screenshot if cache read fails
+        }
+      }
+      loadSampleScreenshot();
+    }
+
+    window.addEventListener('load', initApp);
   </script>
 </body>
 </html>
