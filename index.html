@@ -1,0 +1,1208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#131b2e" />
+  <meta name="description" content="Two-tap mobile screenshot stripper and seamless stitcher." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Stripper" />
+  <link rel="manifest" id="pwaManifest" />
+  <link rel="apple-touch-icon" id="appleTouchIcon" />
+  <title>Screenshot Stripper & Stitcher</title>
+  <style>
+    :root {
+      --bg-app: #090d16;
+      --bg-panel: #131b2e;
+      --bg-btn: #1e293b;
+      --bg-btn-hover: #334155;
+      --border: #283548;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --danger: #f43f5e;
+      --success: #10b981;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+    }
+
+    /* Fullscreen Side-by-Side Layout (Left Sidebar + Maximized Stage) */
+    .app-shell {
+      display: flex;
+      flex-direction: row;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* Compact Left Control Rail */
+    aside.left-rail {
+      width: 74px;
+      flex-shrink: 0;
+      background-color: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem 0.35rem;
+      gap: 0.45rem;
+      z-index: 20;
+      overflow-y: auto;
+    }
+
+    .rail-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.45rem;
+      width: 100%;
+    }
+
+    .rail-divider {
+      width: 70%;
+      height: 1px;
+      background-color: var(--border);
+      margin: 0.1rem 0;
+    }
+
+    .rail-btn {
+      width: 100%;
+      min-height: 52px;
+      padding: 0.35rem 0.2rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background-color: var(--bg-btn);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.22rem;
+      font-size: 0.65rem;
+      font-weight: 600;
+      line-height: 1.1;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .rail-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    @media (hover: hover) {
+      .rail-btn:hover:not(:disabled):not(.cut-ready):not(.primary):not(.danger) {
+        background-color: var(--bg-btn-hover);
+      }
+    }
+
+    .rail-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    .rail-btn.active {
+      background-color: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .rail-btn.cut-ready,
+    .rail-btn.cut-ready:hover,
+    .rail-btn.cut-ready:focus {
+      background-color: var(--success) !important;
+      border-color: var(--success) !important;
+      color: #052e16 !important;
+      opacity: 1 !important;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+    }
+
+    .rail-btn.primary {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+
+    .rail-btn.install-btn {
+      background-color: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+      display: none;
+    }
+
+    .rail-btn.install-btn.visible {
+      display: flex;
+    }
+
+    .rail-btn.danger {
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.35);
+      background-color: rgba(244, 63, 94, 0.12);
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    /* Maximized Interactive Stage (Captures taps inside AND outside the image!) */
+    main.stage {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 26px 18px 20px 18px; /* Generous margin around image for out-of-bounds edge taps */
+      overflow: hidden;
+      background: radial-gradient(circle at center, #162035 0%, #090d16 100%);
+      touch-action: none;
+      cursor: crosshair;
+      user-select: none;
+    }
+
+    /* Subtle floating status pill at top of stage */
+    .status-pill {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: rgba(19, 27, 46, 0.88);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(6px);
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--text-main);
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--accent);
+    }
+
+    .status-dot.ready {
+      background-color: var(--success);
+    }
+
+    .canvas-wrapper {
+      position: relative;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.75);
+      outline: 1px solid rgba(148, 163, 184, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none; /* Stage handles all pointer events so outside taps work seamlessly */
+    }
+
+    canvas {
+      display: block;
+      max-width: calc(100vw - 110px);
+      max-height: calc(100dvh - 54px);
+      width: auto;
+      height: auto;
+    }
+
+    #overlayCanvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Dropzone highlight */
+    main.stage.drag-over::after {
+      content: "Drop screenshot here";
+      position: absolute;
+      inset: 0.75rem;
+      border: 2px dashed var(--accent);
+      background-color: rgba(9, 13, 22, 0.88);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: var(--accent);
+      z-index: 30;
+    }
+
+    /* Save / Share Preview Modal for Mobile & Sandboxed Environments */
+    .save-modal {
+      position: fixed;
+      inset: 0;
+      background-color: rgba(9, 13, 22, 0.92);
+      backdrop-filter: blur(6px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      gap: 0.75rem;
+      z-index: 60;
+    }
+
+    .save-modal.open {
+      display: flex;
+    }
+
+    .save-modal-header {
+      font-size: 0.85rem;
+      color: var(--text-main);
+      text-align: center;
+      font-weight: 600;
+    }
+
+    .save-modal-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .save-modal img {
+      max-width: 90vw;
+      max-height: 68dvh;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    }
+
+    .save-modal-actions {
+      display: flex;
+      gap: 0.6rem;
+    }
+
+    .modal-btn {
+      padding: 0.55rem 1rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background-color: var(--bg-btn);
+      color: var(--text-main);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .modal-btn.primary {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+
+    /* Non-blocking Toast */
+    #toast {
+      position: fixed;
+      bottom: 12px;
+      left: calc(74px + 50%);
+      transform: translate(-50%, 14px);
+      background-color: var(--bg-panel);
+      border: 1px solid var(--accent);
+      color: var(--text-main);
+      padding: 0.45rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 50;
+      white-space: nowrap;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    @media (max-width: 480px) {
+      aside.left-rail {
+        width: 66px;
+        padding: 0.4rem 0.28rem;
+      }
+      canvas {
+        max-width: calc(100vw - 98px);
+        max-height: calc(100dvh - 50px);
+      }
+      #toast {
+        left: calc(66px + 50%);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Vertical Button Rail -->
+    <aside class="left-rail">
+      <div class="rail-group">
+        <label class="rail-btn" for="fileInput" title="Load Screenshot">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Load</span>
+        </label>
+        <input type="file" id="fileInput" accept="image/*" />
+
+        <button class="rail-btn primary" id="downloadBtn" title="Save or Share Merged Image">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Save</span>
+        </button>
+
+        <button class="rail-btn install-btn" id="installPwaBtn" title="Install App to Home Screen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span>Install</span>
+        </button>
+      </div>
+
+      <div class="rail-divider"></div>
+
+      <!-- Primary Cutout Actions -->
+      <div class="rail-group">
+        <button class="rail-btn" id="cutoutBtn" disabled title="Cut out selected strip and merge remaining parts">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+          <span>Cut Out</span>
+        </button>
+
+        <button class="rail-btn" id="modeToggleBtn" title="Switch between Strip Selection and Keep Selection">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
+          <span id="modeLabel">Strip Out</span>
+        </button>
+
+        <button class="rail-btn" id="clearSelBtn" disabled title="Clear current selection points">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span>Clear</span>
+        </button>
+      </div>
+
+      <div class="rail-divider"></div>
+
+      <!-- History Actions -->
+      <div class="rail-group">
+        <button class="rail-btn" id="undoBtn" disabled title="Undo last cutout">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+          <span>Undo</span>
+        </button>
+
+        <button class="rail-btn danger" id="resetBtn" title="Reset to original screenshot">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          <span>Reset</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Maximized Stage Area (Captures taps inside and outside image bounds) -->
+    <main class="stage" id="stageArea">
+      <div class="status-pill" id="statusPill">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Tap 1st point (even outside edge)</span>
+      </div>
+
+      <div class="canvas-wrapper" id="canvasWrapper">
+        <canvas id="mainCanvas"></canvas>
+        <canvas id="overlayCanvas"></canvas>
+      </div>
+    </main>
+  </div>
+
+  <!-- Save / Long-Press Modal -->
+  <div class="save-modal" id="saveModal">
+    <div class="save-modal-header">Long-press image to Save to Photos</div>
+    <div class="save-modal-sub" id="saveModalDims"></div>
+    <img id="savePreviewImg" alt="Edited Screenshot" />
+    <div class="save-modal-actions">
+      <button class="modal-btn primary" id="modalShareBtn">Share / Save</button>
+      <button class="modal-btn" id="modalDownloadBtn">Download PNG</button>
+      <button class="modal-btn" id="modalCloseBtn">Close</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    // ==========================================
+    // PWA Setup: Dynamic Manifest, Icons & Offline Service Worker
+    // ==========================================
+    (function initPWA() {
+      // Generate a crisp 512x512 app icon on an offscreen canvas
+      const iconCanvas = document.createElement('canvas');
+      iconCanvas.width = 512;
+      iconCanvas.height = 512;
+      const ictx = iconCanvas.getContext('2d');
+
+      // Rounded dark background
+      ictx.fillStyle = '#131b2e';
+      ictx.beginPath();
+      ictx.roundRect(0, 0, 512, 512, 112);
+      ictx.fill();
+
+      // Accent border
+      ictx.strokeStyle = '#38bdf8';
+      ictx.lineWidth = 18;
+      ictx.beginPath();
+      ictx.roundRect(24, 24, 464, 464, 94);
+      ictx.stroke();
+
+      // Top & bottom stitched blocks + dashed cut line
+      ictx.fillStyle = '#38bdf8';
+      ictx.beginPath();
+      ictx.roundRect(116, 112, 280, 96, 20);
+      ictx.fill();
+
+      ictx.fillStyle = '#10b981';
+      ictx.beginPath();
+      ictx.roundRect(116, 304, 280, 96, 20);
+      ictx.fill();
+
+      ictx.strokeStyle = '#f43f5e';
+      ictx.lineWidth = 14;
+      ictx.setLineDash([24, 18]);
+      ictx.beginPath();
+      ictx.moveTo(88, 256);
+      ictx.lineTo(424, 256);
+      ictx.stroke();
+
+      const iconDataUrl = iconCanvas.toDataURL('image/png');
+      const appleIconEl = document.getElementById('appleTouchIcon');
+      if (appleIconEl) appleIconEl.href = iconDataUrl;
+
+      // Build Web App Manifest dynamically
+      const startUrl = window.location.href.split('#')[0];
+      const manifestObj = {
+        name: 'Screenshot Stripper & Stitcher',
+        short_name: 'Stripper',
+        description: 'Two-tap mobile screenshot stripper and seamless stitcher.',
+        start_url: startUrl,
+        display: 'standalone',
+        orientation: 'any',
+        background_color: '#090d16',
+        theme_color: '#131b2e',
+        icons: [
+          {
+            src: iconDataUrl,
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable'
+          }
+        ]
+      };
+
+      try {
+        const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+        const manifestUrl = URL.createObjectURL(manifestBlob);
+        document.getElementById('pwaManifest').href = manifestUrl;
+      } catch (err) {
+        // Ignore in restricted environments
+      }
+
+      // Register inline Service Worker for offline caching when served over HTTP/HTTPS
+      if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
+        const swCode = `
+          const CACHE_NAME = 'screenshot-stripper-v1';
+          self.addEventListener('install', (event) => {
+            self.skipWaiting();
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.addAll(['./']).catch(() => {}))
+            );
+          });
+          self.addEventListener('activate', (event) => {
+            event.waitUntil(self.clients.claim());
+          });
+          self.addEventListener('fetch', (event) => {
+            if (event.request.method !== 'GET') return;
+            event.respondWith(
+              caches.match(event.request).then((cached) => {
+                const networkFetch = fetch(event.request).then((response) => {
+                  if (response && response.status === 200) {
+                    const copy = response.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+                  }
+                  return response;
+                }).catch(() => cached);
+                return cached || networkFetch;
+              })
+            );
+          });
+        `;
+        try {
+          const swBlob = new Blob([swCode], { type: 'application/javascript' });
+          const swUrl = URL.createObjectURL(swBlob);
+          navigator.serviceWorker.register(swUrl).catch(() => {});
+        } catch (err) {
+          // Gracefully skip if sandboxed
+        }
+      }
+    })();
+
+    // Handle PWA Install Prompt
+    let deferredInstallPrompt = null;
+    const installPwaBtn = document.getElementById('installPwaBtn');
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      installPwaBtn.classList.add('visible');
+    });
+
+    installPwaBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      const { outcome } = await deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        installPwaBtn.classList.remove('visible');
+        showToast('App installed!');
+      }
+      deferredInstallPrompt = null;
+    });
+
+    window.addEventListener('appinstalled', () => {
+      installPwaBtn.classList.remove('visible');
+      deferredInstallPrompt = null;
+    });
+
+    // ==========================================
+    // Core App DOM Elements & State
+    // ==========================================
+    const stageArea = document.getElementById('stageArea');
+    const mainCanvas = document.getElementById('mainCanvas');
+    const ctx = mainCanvas.getContext('2d', { willReadFrequently: true });
+    const overlayCanvas = document.getElementById('overlayCanvas');
+    const octx = overlayCanvas.getContext('2d');
+
+    const fileInput = document.getElementById('fileInput');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const cutoutBtn = document.getElementById('cutoutBtn');
+    const modeToggleBtn = document.getElementById('modeToggleBtn');
+    const modeLabel = document.getElementById('modeLabel');
+    const clearSelBtn = document.getElementById('clearSelBtn');
+    const undoBtn = document.getElementById('undoBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const saveModal = document.getElementById('saveModal');
+    const savePreviewImg = document.getElementById('savePreviewImg');
+    const saveModalDims = document.getElementById('saveModalDims');
+    const modalShareBtn = document.getElementById('modalShareBtn');
+    const modalDownloadBtn = document.getElementById('modalDownloadBtn');
+    const modalCloseBtn = document.getElementById('modalCloseBtn');
+
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const toastEl = document.getElementById('toast');
+
+    let cutMode = 'strip'; // 'strip' = remove selection & stitch remaining parts; 'keep' = crop to selection
+    let tap1 = null; // Raw unclamped image-space coordinates { x, y }
+    let tap2 = null; // Raw unclamped image-space coordinates { x, y }
+    let hoverPt = null;
+    let activeSelection = null; // { x, y, w, h, kind }
+
+    let originalImageData = null;
+    let historyStack = [];
+    const MAX_HISTORY = 25;
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
+    }
+
+    // Build a realistic mobile screenshot sample so user can immediately test cutting out bars/banners
+    function loadSampleScreenshot() {
+      const w = 540;
+      const h = 960;
+      mainCanvas.width = overlayCanvas.width = w;
+      mainCanvas.height = overlayCanvas.height = h;
+
+      // Background
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+
+      // Top status bar + browser bar (ideal to strip out!)
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, w, 110);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('9:41 AM   •   example-article.com', 28, 66);
+
+      // Main Content Block 1
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(24, 136, w - 48, 220, 16);
+      ctx.fill();
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('Paragraph 1 — Keep This', 48, 188);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '18px sans-serif';
+      ctx.fillText('Tap above top edge & below header,', 48, 232);
+      ctx.fillText('then tap Cut Out to stitch seamlessly.', 48, 264);
+
+      // Annoying Middle Ad Banner (ideal horizontal strip to remove!)
+      ctx.fillStyle = '#be123c';
+      ctx.fillRect(0, 384, w, 165);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('SPONSORED AD BANNER', 48, 452);
+      ctx.font = '17px sans-serif';
+      ctx.fillText('Tap 2 vertical points to strip & merge', 48, 492);
+
+      // Main Content Block 2
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(24, 576, w - 48, 240, 16);
+      ctx.fill();
+      ctx.fillStyle = '#10b981';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('Paragraph 2 — Merges Upward', 48, 628);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '18px sans-serif';
+      ctx.fillText('Remaining top and bottom sections', 48, 672);
+      ctx.fillText('stitch together with zero gaps.', 48, 704);
+
+      // Bottom navigation bar
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 850, w, 110);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '18px sans-serif';
+      ctx.fillText('◀   ●   ■   Bottom Nav Bar', 140, 912);
+
+      originalImageData = ctx.getImageData(0, 0, w, h);
+      historyStack = [];
+      clearSelection();
+      updateUndoBtn();
+    }
+
+    // Load User Screenshot
+    function loadImageFile(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('Please pick a valid image');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 2400;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const scale = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          mainCanvas.width = overlayCanvas.width = w;
+          mainCanvas.height = overlayCanvas.height = h;
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+
+          originalImageData = ctx.getImageData(0, 0, w, h);
+          historyStack = [];
+          clearSelection();
+          updateUndoBtn();
+          showToast(`Loaded ${w}×${h}px`);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Undo / Reset / Save
+    function pushHistory() {
+      if (historyStack.length >= MAX_HISTORY) historyStack.shift();
+      historyStack.push(ctx.getImageData(0, 0, mainCanvas.width, mainCanvas.height));
+      updateUndoBtn();
+    }
+
+    function updateUndoBtn() {
+      undoBtn.disabled = historyStack.length === 0;
+    }
+
+    undoBtn.addEventListener('click', () => {
+      if (historyStack.length === 0) return;
+      const prev = historyStack.pop();
+      mainCanvas.width = overlayCanvas.width = prev.width;
+      mainCanvas.height = overlayCanvas.height = prev.height;
+      ctx.putImageData(prev, 0, 0);
+      clearSelection();
+      updateUndoBtn();
+      showToast('Undid last cutout');
+    });
+
+    resetBtn.addEventListener('click', () => {
+      if (!originalImageData) return;
+      pushHistory();
+      mainCanvas.width = overlayCanvas.width = originalImageData.width;
+      mainCanvas.height = overlayCanvas.height = originalImageData.height;
+      ctx.putImageData(originalImageData, 0, 0);
+      clearSelection();
+      showToast('Reset to original');
+    });
+
+    // Save / Share Workflow (Works in Installed PWA, Mobile Safari/Chrome, & Desktop)
+    function triggerDirectDownload(dataUrl) {
+      const link = document.createElement('a');
+      link.download = `screenshot-${Date.now()}.png`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Downloaded PNG');
+    }
+
+    async function shareCurrentCanvas() {
+      return new Promise((resolve) => {
+        mainCanvas.toBlob(async (blob) => {
+          if (!blob) {
+            resolve(false);
+            return;
+          }
+          const file = new File([blob], `screenshot-${Date.now()}.png`, { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            try {
+              await navigator.share({
+                files: [file],
+                title: 'Edited Screenshot'
+              });
+              resolve(true);
+              return;
+            } catch (err) {
+              // User cancelled or share failed
+              resolve(err.name === 'AbortError');
+              return;
+            }
+          }
+          resolve(false);
+        }, 'image/png');
+      });
+    }
+
+    downloadBtn.addEventListener('click', async () => {
+      const dataUrl = mainCanvas.toDataURL('image/png');
+      const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+      if (isTouch) {
+        // Try native mobile Share sheet first (allows direct "Save Image" to Photos)
+        const shared = await shareCurrentCanvas();
+        if (!shared) {
+          // Open long-pressable preview modal as guaranteed fallback
+          savePreviewImg.src = dataUrl;
+          saveModalDims.textContent = `${mainCanvas.width} × ${mainCanvas.height} px`;
+          saveModal.classList.add('open');
+        }
+      } else {
+        triggerDirectDownload(dataUrl);
+      }
+    });
+
+    modalShareBtn.addEventListener('click', async () => {
+      await shareCurrentCanvas();
+    });
+
+    modalDownloadBtn.addEventListener('click', () => {
+      triggerDirectDownload(mainCanvas.toDataURL('image/png'));
+    });
+
+    modalCloseBtn.addEventListener('click', () => {
+      saveModal.classList.remove('open');
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files[0]) loadImageFile(e.target.files[0]);
+      fileInput.value = '';
+    });
+
+    // Drag and drop support
+    stageArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      stageArea.classList.add('drag-over');
+    });
+    stageArea.addEventListener('dragleave', () => stageArea.classList.remove('drag-over'));
+    stageArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      stageArea.classList.remove('drag-over');
+      if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]);
+    });
+
+    // Toggle between "Strip Out" (remove strip & merge) and "Keep Only" (crop to selection)
+    modeToggleBtn.addEventListener('click', () => {
+      cutMode = cutMode === 'strip' ? 'keep' : 'strip';
+      modeLabel.textContent = cutMode === 'strip' ? 'Strip Out' : 'Keep Only';
+      modeToggleBtn.classList.toggle('active', cutMode === 'keep');
+      renderOverlay();
+      showToast(cutMode === 'strip' ? 'Mode: Strip selection & merge' : 'Mode: Keep only selection');
+    });
+
+    /**
+     * Map screen clientX/clientY to UNCLAMPED canvas pixel space.
+     * Keeping unclamped values allows detecting taps outside the image bounds!
+     */
+    function getUnclampedCanvasCoords(clientX, clientY) {
+      const rect = mainCanvas.getBoundingClientRect();
+      const scaleX = mainCanvas.width / rect.width;
+      const scaleY = mainCanvas.height / rect.height;
+      return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+      };
+    }
+
+    /**
+     * Compute selection region from 2 tap points (supporting taps outside image bounds):
+     * - If a tap is outside the image edge, it snaps cleanly to 0 (first pixel) or width/height (last pixel)
+     *   along the selection direction so zero 1px slivers remain.
+     * - Vertically aligned taps -> Full-width Horizontal Strip.
+     * - Horizontally aligned taps -> Full-height Vertical Strip.
+     * - Diagonal taps -> Clamped Rectangular Box.
+     */
+    function computeSelection(p1, p2) {
+      const W = mainCanvas.width;
+      const H = mainCanvas.height;
+
+      const rawDx = Math.abs(p2.x - p1.x);
+      const rawDy = Math.abs(p2.y - p1.y);
+      const angleDeg = (Math.atan2(rawDy, rawDx) * 180) / Math.PI;
+
+      // Determine orientation from raw tap vectors
+      const isVerticalLine = (rawDy >= 4 && angleDeg >= 65) || (rawDy >= 8 && rawDx <= W * 0.06);
+      const isHorizontalLine = (rawDx >= 4 && angleDeg <= 25) || (rawDx >= 8 && rawDy <= H * 0.06);
+
+      // Helper to snap a 1D range [a, b] cleanly to [0, maxDim] when points extend beyond edges
+      function snapRange(a, b, maxDim) {
+        let start = Math.min(a, b);
+        let end = Math.max(a, b);
+
+        // If tapped beyond top/left edge (< 0), snap strictly to pixel 0
+        if (start <= 0) start = 0;
+        else start = Math.floor(start);
+
+        // If tapped beyond bottom/right edge (>= maxDim), snap strictly to maxDim
+        if (end >= maxDim) end = maxDim;
+        else end = Math.ceil(end);
+
+        // Clamp inside valid bounds
+        start = Math.max(0, Math.min(maxDim, start));
+        end = Math.max(0, Math.min(maxDim, end));
+
+        return { start, size: Math.max(0, end - start) };
+      }
+
+      if (isVerticalLine && !isHorizontalLine) {
+        const yRange = snapRange(p1.y, p2.y, H);
+        return {
+          x: 0,
+          y: yRange.start,
+          w: W,
+          h: yRange.size,
+          kind: 'Horizontal Strip'
+        };
+      }
+
+      if (isHorizontalLine && !isVerticalLine) {
+        const xRange = snapRange(p1.x, p2.x, W);
+        return {
+          x: xRange.start,
+          y: 0,
+          w: xRange.size,
+          h: H,
+          kind: 'Vertical Strip'
+        };
+      }
+
+      // Diagonal / Box selection with edge-snapping on both axes
+      const xRange = snapRange(p1.x, p2.x, W);
+      const yRange = snapRange(p1.y, p2.y, H);
+      return {
+        x: xRange.start,
+        y: yRange.start,
+        w: xRange.size,
+        h: yRange.size,
+        kind: 'Box Region'
+      };
+    }
+
+    function clearSelection() {
+      tap1 = null;
+      tap2 = null;
+      hoverPt = null;
+      activeSelection = null;
+      cutoutBtn.disabled = true;
+      cutoutBtn.classList.remove('cut-ready');
+      clearSelBtn.disabled = true;
+      statusDot.classList.remove('ready');
+      statusText.textContent = 'Tap 1st point (even outside edge)';
+      octx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    }
+
+    function drawClampedMarker(pt, color) {
+      const cx = Math.max(0, Math.min(mainCanvas.width, pt.x));
+      const cy = Math.max(0, Math.min(mainCanvas.height, pt.y));
+      const r = Math.max(6, mainCanvas.width / 85);
+
+      octx.save();
+      octx.fillStyle = color;
+      octx.strokeStyle = '#090d16';
+      octx.lineWidth = Math.max(2, r * 0.35);
+      octx.beginPath();
+      octx.arc(cx, cy, r, 0, Math.PI * 2);
+      octx.fill();
+      octx.stroke();
+      octx.restore();
+    }
+
+    function renderOverlay() {
+      octx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+      if (!tap1) return;
+
+      const second = tap2 || hoverPt;
+      const lw = Math.max(2, mainCanvas.width / 260);
+
+      if (second) {
+        const sel = computeSelection(tap1, second);
+        if (tap2) {
+          activeSelection = sel;
+          statusText.textContent = `${sel.kind} (${sel.w}×${sel.h}px) — Tap Cut Out`;
+        } else {
+          statusText.textContent = `Tap 2nd point (${sel.kind})`;
+        }
+
+        octx.save();
+        if (cutMode === 'strip') {
+          octx.fillStyle = tap2 ? 'rgba(244, 63, 94, 0.34)' : 'rgba(56, 189, 248, 0.24)';
+          octx.fillRect(sel.x, sel.y, sel.w, sel.h);
+        } else {
+          octx.fillStyle = 'rgba(9, 13, 22, 0.65)';
+          octx.fillRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+          octx.clearRect(sel.x, sel.y, sel.w, sel.h);
+        }
+
+        octx.strokeStyle = tap2 ? '#10b981' : '#38bdf8';
+        octx.lineWidth = lw;
+        octx.setLineDash([10, 6]);
+        octx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+        octx.restore();
+      }
+
+      drawClampedMarker(tap1, '#38bdf8');
+      if (tap2) {
+        drawClampedMarker(tap2, '#10b981');
+      }
+    }
+
+    // Handle 2-Tap Selection Anywhere on Stage
+    function handleStageTap(clientX, clientY) {
+      const pt = getUnclampedCanvasCoords(clientX, clientY);
+
+      if (!tap1) {
+        tap1 = pt;
+        tap2 = null;
+        activeSelection = null;
+        cutoutBtn.disabled = true;
+        cutoutBtn.classList.remove('cut-ready');
+        clearSelBtn.disabled = false;
+        statusDot.classList.remove('ready');
+        statusText.textContent = 'Tap 2nd point to finish';
+        renderOverlay();
+      } else if (!tap2) {
+        tap2 = pt;
+        activeSelection = computeSelection(tap1, tap2);
+        if (activeSelection.w < 1 || activeSelection.h < 1) {
+          showToast('Selection too small — tap again');
+          tap2 = null;
+          return;
+        }
+        cutoutBtn.disabled = false;
+        cutoutBtn.classList.add('cut-ready');
+        clearSelBtn.disabled = false;
+        statusDot.classList.add('ready');
+        renderOverlay();
+      } else {
+        // 3rd tap starts a brand-new selection
+        tap1 = pt;
+        tap2 = null;
+        activeSelection = null;
+        cutoutBtn.disabled = true;
+        cutoutBtn.classList.remove('cut-ready');
+        statusDot.classList.remove('ready');
+        statusText.textContent = 'Tap 2nd point to finish';
+        renderOverlay();
+      }
+    }
+
+    /**
+     * Execute Cutout & Merge Remaining Parts Seamlessly (Zero Transparent Gaps)
+     */
+    cutoutBtn.addEventListener('click', () => {
+      if (!activeSelection) return;
+
+      const W = mainCanvas.width;
+      const H = mainCanvas.height;
+      const { x, y, w, h, kind } = activeSelection;
+
+      // Prevent wiping out 100% of the image
+      if (cutMode === 'strip' && w >= W && h >= H) {
+        showToast('Cannot strip entire image');
+        return;
+      }
+
+      pushHistory();
+
+      // Snapshot current canvas to an offscreen buffer
+      const buffer = document.createElement('canvas');
+      buffer.width = W;
+      buffer.height = H;
+      buffer.getContext('2d').drawImage(mainCanvas, 0, 0);
+
+      if (cutMode === 'keep') {
+        // Keep only selected region and resize canvas to exact selection size
+        mainCanvas.width = overlayCanvas.width = w;
+        mainCanvas.height = overlayCanvas.height = h;
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(buffer, x, y, w, h, 0, 0, w, h);
+        clearSelection();
+        cutoutBtn.blur();
+        showToast(`Cropped to ${w}×${h}px`);
+        return;
+      }
+
+      // STRIP OUT & MERGE REMAINING PARTS
+      if (kind === 'Horizontal Strip') {
+        // Remove horizontal band [y .. y+h], stitch top [0..y] and bottom [y+h..H] together
+        const topH = y;
+        const bottomY = y + h;
+        const bottomH = H - bottomY;
+        const newH = topH + bottomH;
+
+        mainCanvas.width = overlayCanvas.width = W;
+        mainCanvas.height = overlayCanvas.height = newH;
+        ctx.clearRect(0, 0, W, newH);
+
+        if (topH > 0) {
+          ctx.drawImage(buffer, 0, 0, W, topH, 0, 0, W, topH);
+        }
+        if (bottomH > 0) {
+          ctx.drawImage(buffer, 0, bottomY, W, bottomH, 0, topH, W, bottomH);
+        }
+        clearSelection();
+        cutoutBtn.blur();
+        showToast(`Removed ${h}px row & merged (${W}×${newH}px)`);
+      } else if (kind === 'Vertical Strip') {
+        // Remove vertical band [x .. x+w], stitch left [0..x] and right [x+w..W] together
+        const leftW = x;
+        const rightX = x + w;
+        const rightW = W - rightX;
+        const newW = leftW + rightW;
+
+        mainCanvas.width = overlayCanvas.width = newW;
+        mainCanvas.height = overlayCanvas.height = H;
+        ctx.clearRect(0, 0, newW, H);
+
+        if (leftW > 0) {
+          ctx.drawImage(buffer, 0, 0, leftW, H, 0, 0, leftW, H);
+        }
+        if (rightW > 0) {
+          ctx.drawImage(buffer, rightX, 0, rightW, H, leftW, 0, rightW, H);
+        }
+        clearSelection();
+        cutoutBtn.blur();
+        showToast(`Removed ${w}px column & merged (${newW}×${H}px)`);
+      } else {
+        // Box region: collapse both horizontal & vertical cutout bands so all 4 corner quadrants merge cleanly
+        const leftW = x;
+        const rightX = x + w;
+        const rightW = W - rightX;
+        const topH = y;
+        const bottomY = y + h;
+        const bottomH = H - bottomY;
+
+        const newW = leftW + rightW;
+        const newH = topH + bottomH;
+
+        if (newW < 1 || newH < 1) {
+          showToast('Selection leaves no remaining image');
+          historyStack.pop();
+          updateUndoBtn();
+          return;
+        }
+
+        mainCanvas.width = overlayCanvas.width = newW;
+        mainCanvas.height = overlayCanvas.height = newH;
+        ctx.clearRect(0, 0, newW, newH);
+
+        // Top-Left
+        if (leftW > 0 && topH > 0) {
+          ctx.drawImage(buffer, 0, 0, leftW, topH, 0, 0, leftW, topH);
+        }
+        // Top-Right
+        if (rightW > 0 && topH > 0) {
+          ctx.drawImage(buffer, rightX, 0, rightW, topH, leftW, 0, rightW, topH);
+        }
+        // Bottom-Left
+        if (leftW > 0 && bottomH > 0) {
+          ctx.drawImage(buffer, 0, bottomY, leftW, bottomH, 0, topH, leftW, bottomH);
+        }
+        // Bottom-Right
+        if (rightW > 0 && bottomH > 0) {
+          ctx.drawImage(buffer, rightX, bottomY, rightW, bottomH, leftW, topH, rightW, bottomH);
+        }
+
+        clearSelection();
+        cutoutBtn.blur();
+        showToast(`Cut out box & merged (${newW}×${newH}px)`);
+      }
+    });
+
+    clearSelBtn.addEventListener('click', () => {
+      clearSelection();
+      showToast('Selection cleared');
+    });
+
+    // Stage Pointer Listeners (Touch & Mouse)
+    stageArea.addEventListener('mousedown', (e) => {
+      if (e.button === 0) handleStageTap(e.clientX, e.clientY);
+    });
+
+    stageArea.addEventListener('mousemove', (e) => {
+      if (tap1 && !tap2) {
+        hoverPt = getUnclampedCanvasCoords(e.clientX, e.clientY);
+        renderOverlay();
+      }
+    });
+
+    stageArea.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        e.preventDefault();
+        handleStageTap(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: false });
+
+    // Load default mobile screenshot sample on startup
+    window.addEventListener('load', loadSampleScreenshot);
+  </script>
+</body>
+</html>
