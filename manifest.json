@@ -1,0 +1,19 @@
+{
+  "name": "Screenshot Stripper & Stitcher",
+  "short_name": "Stripper",
+  "description": "Two-tap mobile screenshot stripper and seamless stitcher.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090d16",
+  "theme_color": "#131b2e",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
