@@ -451,7 +451,7 @@
     // ==========================================
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js').then((reg) => { reg.update().catch(() => {}); }).catch(() => {});
       });
     }
 
@@ -1086,33 +1086,97 @@
     }, { passive: false });
 
     // Check Cache Storage for any image shared via Android Web Share Target
+    async function getShareKeys() {
+      let scope = new URL('./', window.location.href).href;
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && reg.scope) scope = reg.scope;
+        } catch (err) {
+          // Fallback to window location base
+        }
+      }
+      return {
+        imageKey: new URL('./shared-image', scope).href,
+        errorKey: new URL('./shared-error', scope).href
+      };
+    }
+
     async function checkAndLoadSharedImage() {
-      if (!('caches' in window)) return false;
+      if (!('caches' in window)) return 'empty';
       try {
+        const { imageKey, errorKey } = await getShareKeys();
         const shareCache = await caches.open('screenshot-share-temp');
-        const cachedResp = await shareCache.match('./shared-image');
+        const cachedResp =
+          (await shareCache.match(imageKey)) ||
+          (await shareCache.match('./shared-image'));
+
         if (cachedResp) {
           const blob = await cachedResp.blob();
-          await shareCache.delete('./shared-image');
+          await Promise.all([
+            shareCache.delete(imageKey),
+            shareCache.delete('./shared-image'),
+            shareCache.delete(errorKey)
+          ]);
           if (window.location.search.includes('shared=')) {
             window.history.replaceState({}, '', './');
           }
-          return await loadImageFile(blob, true);
+          const ok = await loadImageFile(blob, true);
+          return ok ? 'loaded' : 'error';
+        }
+
+        const errResp = await shareCache.match(errorKey);
+        if (errResp) {
+          const data = await errResp.json().catch(() => ({}));
+          await shareCache.delete(errorKey);
+          showToast(data.message || 'Could not read shared image');
+          return 'error';
         }
       } catch (err) {
-        // Ignore cache read error
+        showToast('Error reading shared image');
+        return 'error';
       }
-      return false;
+      return 'empty';
     }
 
     async function initApp() {
-      const loadedShared = await checkAndLoadSharedImage();
-      if (!loadedShared) {
-        loadSampleScreenshot();
+      const isSharedLaunch = window.location.search.includes('shared=');
+      const attempts = isSharedLaunch ? 4 : 1;
+
+      for (let i = 0; i < attempts; i++) {
+        const status = await checkAndLoadSharedImage();
+        if (status === 'loaded') return;
+        if (status === 'error') {
+          // Do NOT silently replace a failed share with the example screenshot
+          return;
+        }
+        if (i < attempts - 1) {
+          await new Promise((r) => setTimeout(r, 150));
+        }
       }
+
+      if (isSharedLaunch) {
+        window.history.replaceState({}, '', './');
+        showToast('No shared image found — tap Load to pick one');
+        return;
+      }
+
+      loadSampleScreenshot();
     }
 
     window.addEventListener('load', initApp);
+
+    // Receive immediate push notifications from sw.js when PWA is already open
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'SHARED_IMAGE_READY') {
+          checkAndLoadSharedImage();
+        } else if (event.data && event.data.type === 'SHARED_IMAGE_ERROR') {
+          showToast(event.data.message || 'Could not read shared image');
+        }
+      });
+    }
+
     // Also check when an already-open PWA instance is brought to foreground after sharing
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
