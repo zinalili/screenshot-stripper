@@ -368,7 +368,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span>Load</span>
         </label>
-        <input type="file" id="fileInput" accept="image/*" />
+        <input type="file" id="fileInput" accept="image/*,image/jxl,.jxl" />
 
         <button class="rail-btn primary" id="downloadBtn" title="Save or Share Merged Image">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -618,15 +618,17 @@
       updateUndoBtn();
     }
 
-    function loadImageFile(file) {
-      if (!file || !file.type.startsWith('image/')) {
+    function loadImageFile(file, allowAnyMime = false) {
+      if (!file) return Promise.resolve(false);
+      if (!allowAnyMime && file.type && !file.type.startsWith('image/')) {
         showToast('Please pick a valid image');
-        return;
+        return Promise.resolve(false);
       }
-      const reader = new FileReader();
-      reader.onload = (e) => {
+      return new Promise((resolve) => {
+        const objectUrl = URL.createObjectURL(file);
         const img = new Image();
         img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
           const maxDim = 2400;
           let w = img.width;
           let h = img.height;
@@ -645,10 +647,15 @@
           clearSelection();
           updateUndoBtn();
           showToast(`Loaded ${w}×${h}px`);
+          resolve(true);
         };
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          showToast('Could not decode shared image');
+          resolve(false);
+        };
+        img.src = objectUrl;
+      });
     }
 
     function pushHistory() {
@@ -747,7 +754,7 @@
     });
 
     fileInput.addEventListener('change', (e) => {
-      if (e.target.files[0]) loadImageFile(e.target.files[0]);
+      if (e.target.files[0]) loadImageFile(e.target.files[0], true);
       fileInput.value = '';
     });
 
@@ -759,7 +766,7 @@
     stageArea.addEventListener('drop', (e) => {
       e.preventDefault();
       stageArea.classList.remove('drag-over');
-      if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]);
+      if (e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0], true);
     });
 
     modeToggleBtn.addEventListener('click', () => {
@@ -1078,28 +1085,40 @@
       }
     }, { passive: false });
 
-    // Load image shared via Android Web Share Target, or fall back to sample screenshot
-    async function initApp() {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('shared') === '1' && 'caches' in window) {
-        try {
-          const shareCache = await caches.open('screenshot-share-temp');
-          const cachedResp = await shareCache.match('./shared-image');
-          if (cachedResp) {
-            const blob = await cachedResp.blob();
-            await shareCache.delete('./shared-image');
+    // Check Cache Storage for any image shared via Android Web Share Target
+    async function checkAndLoadSharedImage() {
+      if (!('caches' in window)) return false;
+      try {
+        const shareCache = await caches.open('screenshot-share-temp');
+        const cachedResp = await shareCache.match('./shared-image');
+        if (cachedResp) {
+          const blob = await cachedResp.blob();
+          await shareCache.delete('./shared-image');
+          if (window.location.search.includes('shared=')) {
             window.history.replaceState({}, '', './');
-            loadImageFile(blob);
-            return;
           }
-        } catch (err) {
-          // Fall back to sample screenshot if cache read fails
+          return await loadImageFile(blob, true);
         }
+      } catch (err) {
+        // Ignore cache read error
       }
-      loadSampleScreenshot();
+      return false;
+    }
+
+    async function initApp() {
+      const loadedShared = await checkAndLoadSharedImage();
+      if (!loadedShared) {
+        loadSampleScreenshot();
+      }
     }
 
     window.addEventListener('load', initApp);
+    // Also check when an already-open PWA instance is brought to foreground after sharing
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkAndLoadSharedImage();
+      }
+    });
   </script>
 </body>
 </html>
